@@ -1,0 +1,31 @@
+# Local infrastructure for the Webhook Automation Engine.
+# Brings up a PERSISTENT MongoDB + Redis so data survives restarts —
+# which is what makes the "crash the worker, restart, job recovers" demo real.
+#
+#   docker compose up -d
+#   cp .env.example .env   # already points at these services
+#   npm run start:dev
+services:
+  mongo:
+    image: mongo:7
+    container_name: webhook-engine-mongo
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo-data:/data/db
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    container_name: webhook-engine-redis
+    ports:
+      - '6379:6379'
+    # Persist the queue to disk so enqueued jobs survive a Redis restart too.
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
+  redis-data:

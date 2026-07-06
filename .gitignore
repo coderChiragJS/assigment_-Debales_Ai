@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+
+# Environment (keep .env.example checked in)
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*
+logs/
+
+# Test / coverage
+coverage/
+.nyc_output/
+
+# mongodb-memory-server binary cache
+.cache/
+.mongodb-binaries/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
