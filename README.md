@@ -6,9 +6,24 @@ A high-performance, multi-tenant webhook automation engine built with **NestJS**
 
 ## Getting Started
 
+### Quickstart (copy-paste)
+
+```bash
+git clone https://github.com/coderChiragJS/assigment_-Debales_Ai.git
+cd assigment_-Debales_Ai
+docker compose up -d          # persistent MongoDB + Redis
+cp .env.example .env          # defaults already point at the containers
+npm install
+npm run start:dev             # seeds demo tenants + rules on first boot
+# open http://localhost:3000
+```
+
+That's the whole setup. The dashboard at [http://localhost:3000](http://localhost:3000) has buttons to send webhooks, resend duplicates, simulate failures, and replay — no REST client needed.
+
 ### Prerequisites
 *   **Node.js**: v18 or later
 *   **Docker** (recommended): the included `docker-compose.yml` starts a persistent MongoDB + Redis with one command. No Docker? See the fallback note below.
+*   **Redis is always required** (the queue lives in it). Docker provides it; without Docker, run a local Redis on `127.0.0.1:6379`.
 
 ### Setup & Run
 1.  **Start infrastructure** (persistent MongoDB + Redis):
@@ -115,23 +130,72 @@ The engine leverages **BullMQ** with Redis to run heavy computations outside the
 
 ---
 
-## Simulation & Testing Guide
+## Simulate a Webhook
 
-### 1. Ingesting Webhooks via curl
-To simulate an ingestion directly from terminal, run the following curl commands. Note that you must provide a valid `x-signature` header.
+Every ingest is verified with an HMAC-SHA256 signature over the raw body. Pick whichever method is easiest — all four are equivalent.
 
-*For ease of testing, the server prints signature hashes in terminal logs, or you can run `node simulate-webhook.js` to compute them programmatically.*
+**Seeded tenants:** `tenant_acme` (secret `shopify_secret_acme`) · `tenant_bolt` (`saas_secret_bolt`) · `tenant_enterprise` (`enterprise_secret_123`).
 
-#### Simulating a VIP Shopify Order:
+### Option A — Dashboard (easiest, no terminal)
+Open [http://localhost:3000](http://localhost:3000), pick a tenant (default **Acme Corp**), and click **Shopify VIP Order Created**. The event appears in the table within ~1s and runs its rule (Slack + webhook actions). Click the row to see per-action results.
+
+### Option B — Test script (runs assertions)
+```bash
+npm run simulate      # (= node simulate-webhook.js)
+```
+Sends a valid VIP order, a duplicate of it, and a bad-signature request, then reads the logs back — printing ✓/✗ for each.
+
+### Option C — curl, no signature math
+`/api/webhooks/test-trigger` signs the payload for you server-side, so you can send anything without hashing:
+```bash
+curl -X POST http://localhost:3000/api/webhooks/test-trigger \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"tenant_acme","source":"shopify","eventType":"order.created","eventId":"demo-1","payload":{"order_id":"ord_1","total_price":650,"email":"vip@acme.com"}}'
+```
+
+### Option D — curl against the real signed endpoint (production-shaped)
+The real endpoint requires a valid `x-signature = HMAC-SHA256(webhookSecret, rawBody)` matching the **exact** bytes you send. Generate one for your body:
+```bash
+node -e 'console.log(require("crypto").createHmac("sha256","shopify_secret_acme").update(process.argv[1]).digest("hex"))' \
+  '{"order_id":"ord_999","total_price":650}'
+```
+Then send it (the `-d` body must be byte-identical to what you signed):
 ```bash
 curl -X POST http://localhost:3000/api/webhooks/ingest \
   -H "Content-Type: application/json" \
   -H "x-tenant-id: tenant_acme" \
-  -H "x-webhook-event-id: shopify-order-999" \
+  -H "x-webhook-event-id: demo-2" \
   -H "x-webhook-source: shopify" \
   -H "x-webhook-event-type: order.created" \
-  -H "x-signature: 4cb698debf92f582f3efc1e19488a03f473e16b9cb8e9803bf30c4e7adab14e3" \
-  -d '{"order_id": "ord_999", "total_price": 650, "email": "customer@acme.com"}'
+  -H "x-signature: <paste hash from above>" \
+  -d '{"order_id":"ord_999","total_price":650}'
+```
+A wrong or missing signature is rejected with **401** before the database is touched.
+
+---
+
+## Trigger a Failure and Replay It
+
+### Via the dashboard (easiest)
+1. Click **Simulate Action Failure** — creates a rule whose webhook action points at a dead port (`http://127.0.0.1:9999`) and fires a matching event.
+2. Within a few seconds the row turns **FAILED** (after BullMQ exhausts 3 retries with exponential backoff). Click it to see the connection error and the attempt count.
+3. Click **Replay** on the row. The engine deletes the Redis dedup key, purges old execution logs, resets status, and re-enqueues the job — watch it run again.
+
+### Via curl
+```bash
+# 1. Create a rule whose action points at a dead endpoint
+curl -X POST http://localhost:3000/api/rules \
+  -H "Content-Type: application/json" -H "x-tenant-id: tenant_acme" \
+  -d '{"name":"Dead Endpoint","source":"shopify","eventType":"order.fail","conditions":[],"actions":[{"id":"dead","type":"webhook","config":{"url":"http://127.0.0.1:9999/dead","timeoutMs":2000}}]}'
+
+# 2. Fire a matching event (self-signing helper)
+curl -X POST http://localhost:3000/api/webhooks/test-trigger \
+  -H "Content-Type: application/json" \
+  -d '{"tenantId":"tenant_acme","source":"shopify","eventType":"order.fail","eventId":"fail-1","payload":{"order_id":"x","total_price":10}}'
+
+# 3. List logs to get the event _id, then replay it
+curl http://localhost:3000/api/webhooks/logs -H "x-tenant-id: tenant_acme"
+curl -X POST http://localhost:3000/api/webhooks/logs/<EVENT_ID>/replay -H "x-tenant-id: tenant_acme"
 ```
 
 ---
