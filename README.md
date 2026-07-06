@@ -57,7 +57,9 @@ That's the whole setup. The dashboard at [http://localhost:3000](http://localhos
 5.  **Open the Dashboard**:
     Navigate to [http://localhost:3000](http://localhost:3000) in your browser to view the interactive real-time management dashboard.
 
-> **No Docker?** Set `MONGODB_URI=memory` in `.env` to spin up a zero-setup in-memory MongoDB (`mongodb-memory-server`) and run a local Redis yourself. Note: the in-memory DB is **wiped on every restart**, so the *worker-crash-recovery* demo (below) requires the persistent Docker setup — otherwise the restarted worker finds an empty database.
+> **No Docker?** Redis must be running locally on `127.0.0.1:6379` either way, plus one of:
+> - **(a) Quick look** — set `MONGODB_URI=memory` in `.env` for a zero-setup in-memory MongoDB (`mongodb-memory-server`, downloaded on first run). The in-memory DB is **wiped on every restart**, so this cannot demonstrate *worker-crash recovery*.
+> - **(b) Full setup** — run any local MongoDB on port `27017` (e.g. `brew install mongodb-community && brew services start mongodb-community`) and keep the default `MONGODB_URI`. This persists data across restarts, so the crash-recovery demo works without Docker.
 
 ---
 
